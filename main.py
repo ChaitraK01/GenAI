@@ -1,5 +1,15 @@
-from openai import OpenAI
+from openai import (
+    OpenAI, 
+    AuthenticationError, 
+    PermissionDeniedError, 
+    RateLimitError, 
+    APITimeoutError, 
+    APIConnectionError, 
+    BadRequestError, 
+    APIStatusError
+    )
 from azure.identity import DefaultAzureCredential, get_bearer_token_provider
+from azure.core.exceptions import ClientAuthenticationError
 
 # 1. Azure connection details
 endpoint = "https://geai-learning-project-resource.services.ai.azure.com/openai/v1"
@@ -24,6 +34,9 @@ conversation_summary = ""
 
 print("AI Chatbot started!")
 print("Type 'exit' to stop the conversation.\n")
+
+total_input_tokens = 0
+total_output_tokens = 0
 
 while True:
     # Get input from the user
@@ -57,26 +70,74 @@ while True:
 
     print("Messages in history:", len(messages))
 
-    # 4. Send recent messages and summary to the LLM
-    response = client.responses.create(
-        model=deployment_name,
-        instructions=instructions,
-        input=messages
-    )
+    response_successful = False
 
-    # Extract the AI response
-    ai_answer = response.output_text
+    try:
+        # 4. Send recent messages and summary to the LLM
+        response = client.responses.create(
+            model=deployment_name,
+            instructions=instructions,
+            input=messages
+        )
 
-    # Add the AI response to conversation history
-    messages.append({
-        "role": "assistant",
-        "content": ai_answer
-    })
+        # Get token usage
+        input_tokens = response.usage.input_tokens
+        output_tokens = response.usage.output_tokens
+        total_tokens = response.usage.total_tokens
 
-    print("\nAI:", ai_answer, "\n")
+        # Update cumulative usage
+        total_input_tokens += input_tokens
+        total_output_tokens += output_tokens
+
+        print("\n--- Request Usage ---")
+        print("Input tokens:", input_tokens)
+        print("Output tokens:", output_tokens)
+        print("Total tokens:", total_tokens)
+
+        print("\n--- Overall Usage ---")
+        print("Total input tokens:", total_input_tokens)
+        print("Total output tokens:", total_output_tokens)
+        print("Total tokens consumed:", total_input_tokens + total_output_tokens)
+
+        # Extract the AI response
+        ai_answer = response.output_text
+
+        # Add the AI response to conversation history
+        messages.append({
+            "role": "assistant",
+            "content": ai_answer
+        })
+
+        print("\nAI:", ai_answer, "\n")
+
+        response_successful = True
+
+    except ClientAuthenticationError:
+        print("Azure authentication failed. Check your Azure login.")
+
+    except AuthenticationError:
+        print("Authentication failed. Check your credentials.")
+
+    except PermissionDeniedError:
+        print("Access denied. Check your Azure permissions.")
+
+    except RateLimitError:
+        print("Too many requests or quota exceeded. Try again later.")
+
+    except APITimeoutError:
+        print("The request timed out. Please try again.")
+
+    except APIConnectionError:
+        print("Unable to connect to Azure. Check your network.")
+
+    except BadRequestError as error:
+        print("Invalid API request:", error)
+
+    except APIStatusError as error:
+        print("API error:", error.status_code, str(error))
 
     # Summarize older messages when history exceeds 6
-    if len(messages) > 6:
+    if response_successful and len(messages) > 6:
 
         # Keep the latest 6 messages
         older_messages = messages[:-6]
@@ -89,31 +150,55 @@ while True:
         )
 
         # Ask the LLM to update the conversation summary
-        summary_response = client.responses.create(
-            model=deployment_name,
-            instructions="""
-            You are a conversation summarizer.
-            Create a concise summary of the conversation.
-            Preserve important user details, preferences,
-            learning goals, decisions and relevant context.
-            Do not invent information.
-            Combine the previous summary with the new messages.
-            """,
-            input=f"""
-            Previous summary:
-            {conversation_summary or "No previous summary."}
+        try:
+            summary_response = client.responses.create(
+                model=deployment_name,
+                instructions="""
+                You are a conversation summarizer.
+                Create a concise summary of the conversation.
+                Preserve important user details, preferences,
+                learning goals, decisions and relevant context.
+                Do not invent information.
+                Combine the previous summary with the new messages.
+                """,
+                input=f"""
+                Previous summary:
+                {conversation_summary or "No previous summary."}
 
-            New older messages:
-            {conversation_text}
+                New older messages:
+                {conversation_text}
 
-            Create an updated summary.
-            """
-        )
+                Create an updated summary.
+                """
+            )
 
-        # Update summary
-        conversation_summary = summary_response.output_text
+            # Track tokens used by the summary request
+            summary_input_tokens = summary_response.usage.input_tokens
+            summary_output_tokens = summary_response.usage.output_tokens
 
-        # Keep only recent messages in history
-        messages = recent_messages
+            total_input_tokens += summary_input_tokens
+            total_output_tokens += summary_output_tokens
 
-        print("\n[Conversation summary updated]")
+            # Update summary
+            conversation_summary = summary_response.output_text
+
+            # Keep only recent messages in history
+            messages = recent_messages
+
+            print("\n[Conversation summary updated]")
+
+            print("\n--- Summary Usage ---")
+            print("Input tokens:", summary_input_tokens)
+            print("Output tokens:", summary_output_tokens)
+            print("Total tokens:", summary_input_tokens + summary_output_tokens)
+
+            print("\n--- Overall Usage (Including Summarization) ---")
+            print("Total input tokens:", total_input_tokens)
+            print("Total output tokens:", total_output_tokens)
+            print("Total tokens consumed:", total_input_tokens + total_output_tokens)
+
+        except APIStatusError as error:
+            print("Summary API error:", error.status_code, str(error))
+
+        except APIConnectionError:
+            print("Unable to connect while updating the conversation summary.")
