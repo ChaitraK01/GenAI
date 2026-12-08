@@ -15,6 +15,10 @@ from azure.core.exceptions import ClientAuthenticationError
 endpoint = "https://geai-learning-project-resource.services.ai.azure.com/openai/v1"
 deployment_name = "gpt-4.1-mini"
 
+# Example pricing in USD per 1 million tokens
+INPUT_PRICE_PER_MILLION = 0.40
+OUTPUT_PRICE_PER_MILLION = 1.60
+
 # 2. Authenticate using Microsoft Entra ID
 credential = DefaultAzureCredential()
 
@@ -37,6 +41,22 @@ print("Type 'exit' to stop the conversation.\n")
 
 total_input_tokens = 0
 total_output_tokens = 0
+
+def calculate_cost(input_tokens, output_tokens):
+
+    input_cost = (
+        input_tokens / 1_000_000
+    ) * INPUT_PRICE_PER_MILLION
+
+    output_cost = (
+        output_tokens / 1_000_000
+    ) * OUTPUT_PRICE_PER_MILLION
+
+    total_cost = input_cost + output_cost
+
+    return total_cost
+
+total_estimated_cost = 0.0
 
 while True:
     # Get input from the user
@@ -88,6 +108,20 @@ while True:
         # Update cumulative usage
         total_input_tokens += input_tokens
         total_output_tokens += output_tokens
+
+        request_cost = calculate_cost(
+            input_tokens,
+            output_tokens
+        )
+
+        print("Estimated request cost: $", round(request_cost, 8))
+
+        total_estimated_cost += request_cost
+
+        print(
+            "Total estimated cost: $",
+            round(total_estimated_cost, 8)
+        )
 
         print("\n--- Request Usage ---")
         print("Input tokens:", input_tokens)
@@ -178,6 +212,23 @@ while True:
 
             total_input_tokens += summary_input_tokens
             total_output_tokens += summary_output_tokens
+
+            summary_cost = calculate_cost(
+            summary_input_tokens,
+            summary_output_tokens
+            )
+
+            total_estimated_cost += summary_cost
+
+            print(
+                "Summary request cost: $",
+                round(summary_cost, 8)
+            )
+
+            print(
+                "Total estimated cost: $",
+                round(total_estimated_cost, 8)
+            )
 
             # Update summary
             conversation_summary = summary_response.output_text
