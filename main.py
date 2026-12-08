@@ -19,6 +19,9 @@ client = OpenAI(
 # Store conversation history
 messages = []
 
+# Store summary of older conversations
+conversation_summary = ""
+
 print("AI Chatbot started!")
 print("Type 'exit' to stop the conversation.\n")
 
@@ -37,20 +40,29 @@ while True:
         "content": user_input
     })
 
+    # Include older conversation summary in instructions
+    instructions = """
+    You are a helpful Python tutor.
+    Explain concepts using simple English.
+    """
+
+    if conversation_summary:
+        instructions += f"""
+
+        Here is a summary of the earlier conversation:
+        {conversation_summary}
+
+        Use this information when answering the user's questions.
+        """
+
     print("Messages in history:", len(messages))
 
-    # Store recent conversation to maintain context window
-    recent_messages = messages[-6:]
-
-    # 4. Send a prompt to the LLM
+    # 4. Send recent messages and summary to the LLM
     response = client.responses.create(
         model=deployment_name,
-        instructions="You are a communication expert.",
-        input=recent_messages
+        instructions=instructions,
+        input=messages
     )
-
-    print("Input tokens:", response.usage.input_tokens)
-    print("Output tokens:", response.usage.output_tokens)
 
     # Extract the AI response
     ai_answer = response.output_text
@@ -62,3 +74,46 @@ while True:
     })
 
     print("\nAI:", ai_answer, "\n")
+
+    # Summarize older messages when history exceeds 6
+    if len(messages) > 6:
+
+        # Keep the latest 6 messages
+        older_messages = messages[:-6]
+        recent_messages = messages[-6:]
+
+        # Convert older messages into readable text
+        conversation_text = "\n".join(
+            f"{message['role']}: {message['content']}"
+            for message in older_messages
+        )
+
+        # Ask the LLM to update the conversation summary
+        summary_response = client.responses.create(
+            model=deployment_name,
+            instructions="""
+            You are a conversation summarizer.
+            Create a concise summary of the conversation.
+            Preserve important user details, preferences,
+            learning goals, decisions and relevant context.
+            Do not invent information.
+            Combine the previous summary with the new messages.
+            """,
+            input=f"""
+            Previous summary:
+            {conversation_summary or "No previous summary."}
+
+            New older messages:
+            {conversation_text}
+
+            Create an updated summary.
+            """
+        )
+
+        # Update summary
+        conversation_summary = summary_response.output_text
+
+        # Keep only recent messages in history
+        messages = recent_messages
+
+        print("\n[Conversation summary updated]")
