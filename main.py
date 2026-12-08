@@ -39,11 +39,14 @@ while True:
 
     print("Messages in history:", len(messages))
 
+    # Store recent conversation to maintain context window
+    recent_messages = messages[-6:]
+
     # 4. Send a prompt to the LLM
     response = client.responses.create(
         model=deployment_name,
         instructions="You are a communication expert.",
-        input=messages
+        input=recent_messages
     )
 
     print("Input tokens:", response.usage.input_tokens)
